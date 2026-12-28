@@ -1,0 +1,79 @@
+# Builds the ok-island image and tests it. On main it also pushes the image to
+# ghcr.io/<owner>/ok-island, tagged with the version in package.json and with latest.
+#
+# Runs on GitHub's own runners. The only credential is the workflow's own GITHUB_TOKEN.
+# The build context is the repository root so the image can read the version out of
+# package.json; the Dockerfile path selects the image.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read version and image name
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r '.version // empty' package.json)
+          if [[ -z "$VERSION" ]]; then
+            echo "::error::Could not read 'version' from package.json"
+            exit 1
+          fi
+          # ghcr.io accepts lower-case names only, and an account name can have capitals.
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ok-island" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -f images/ok-island/Dockerfile -t ok-island:ci .
+
+      # The same probes the island uses: port 8080, GET /healthz. Plus the page, the version
+      # file, and the IPv6 socket, because the island delivers connections over IPv6.
+      - name: Smoke test
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          CID=$(docker run -d -p 127.0.0.1:18080:8080 ok-island:ci)
+          trap 'docker rm -f "$CID" >/dev/null' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18080/healthz
+          curl -fsS http://127.0.0.1:18080/ | grep -q 'ok-island'
+          test "$(curl -fsS http://127.0.0.1:18080/version.txt)" = "$VERSION"
+          docker exec "$CID" wget -q -O - 'http://[::1]:8080/healthz'
+
+      - name: Push to ghcr.io
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag ok-island:ci "${IMAGE}:${VERSION}"
+          docker tag ok-island:ci "${IMAGE}:latest"
+          docker push "${IMAGE}:${VERSION}"
+          docker push "${IMAGE}:latest"
+          docker logout ghcr.io
+          echo "Pushed \`${IMAGE}:${VERSION}\` and \`${IMAGE}:latest\`" >> "$GITHUB_STEP_SUMMARY"
