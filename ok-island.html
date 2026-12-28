@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ok-island</title>
+    <style>
+      :root { --bg: #0f1115; --fg: #ff7a1a; --muted: #8b93a7; }
+      @media (prefers-color-scheme: light) {
+        :root { --bg: #f7f8fa; --fg: #e2610a; --muted: #5b6377; }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.5rem;
+        background: var(--bg);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        padding: 16px;
+      }
+      h1 {
+        margin: 0;
+        color: var(--fg);
+        font-size: clamp(2.5rem, 18vw, 11rem);
+        font-weight: 800;
+        letter-spacing: -0.04em;
+        line-height: 1;
+        text-align: center;
+      }
+      p { margin: 0; color: var(--muted); font-size: 0.95rem; font-family: ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>ok-island</h1>
+    <p id="meta">served from this island</p>
+    <script>
+      fetch('/version.txt')
+        .then((r) => (r.ok ? r.text() : ''))
+        .then((v) => { if (v.trim()) document.getElementById('meta').textContent = 'version ' + v.trim(); })
+        .catch(() => {});
+    </script>
+  </body>
+</html>
